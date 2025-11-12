@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Survey Results</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Poppins', sans-serif;
+            margin: 0;
+            padding: 0;
+            color: white;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            background: #1e1e2f;
+        }
+
+        .container {
+            width: 90%;
+            max-width: 1200px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 20px;
+            border-radius: 12px;
+            text-align: center;
+        }
+
+        .tabs {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 40px;
+        }
+
+        .tab {
+            padding: 10px 20px;
+            background: #2a2a2a;
+            margin: 0 10px;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        .tab.active {
+            background: #ff8f00;
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        iframe {
+            border: none;
+            border-radius: 12px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+            width: 100%;
+            max-width: 800px;
+            height: 600px;
+            margin: 0 auto;
+        }
+
+        .results-container {
+            margin-top: 40px;
+            padding: 20px;
+            background: #333;
+            border-radius: 10px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+        }
+
+        p {
+            font-size: 1.5rem;
+            margin: 15px 0;
+        }
+
+        canvas {
+            margin-top: 30px;
+        }
+
+        .response-list {
+            text-align: left;
+            margin-top: 20px;
+        }
+
+        .response-list ul {
+            padding-left: 20px;
+        }
+
+        .response-list li {
+            margin-bottom: 5px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Interactive Survey Results</h1>
+
+        <div class="tabs">
+            <div class="tab active" data-tab="form">View Form</div>
+            <div class="tab" data-tab="results">View Results</div>
+        </div>
+
+        <!-- Form Tab -->
+        <div id="form" class="tab-content active">
+            <h2>Survey Form</h2>
+            <p>Here, you can display the questions of the survey as it appears on Google Forms.</p>
+            <!-- Embed your Google Form here -->
+            <iframe src="https://docs.google.com/forms/d/e/1FAIpQLSfQwPeEoyEBeRw-aErrRDJUCbFtWGjw0h_TGiA6wuECz0YHOw/viewform?embedded=true" width="640" height="1432" frameborder="0" marginheight="0" marginwidth="0">Loading…</iframe>
+        </div>
+
+        <!-- Results Tab -->
+        <div id="results" class="tab-content">
+            <h2>Survey Results</h2>
+            <div id="results-summary"></div>
+            <canvas id="resultsChart" width="400" height="400"></canvas>
+        </div>
+    </div>
+
+    <script>
+        // Your Google Apps Script Web App URL (replace with your URL)
+        const webAppUrl = 'https://script.google.com/macros/s/AKfycbzXLcp9OVp54Om9xuZIy34GpGzETtTwJD9pJVh1cn7CD3sV3fV3g1zgtaA92dVbOozH/exec'; 
+
+        // Fetch data from Google Sheets via the Apps Script Web App
+        async function fetchData() {
+            const response = await fetch(webAppUrl); // Call your Google Apps Script Web App
+            const data = await response.json(); // Process the returned JSON data
+            processSurveyData(data); // Process the data
+        }
+
+        // Process the survey data
+        function processSurveyData(data) {
+            console.log(data); // Debugging: Check the raw data fetched from Google Sheets
+
+            const responses = {};
+
+            // Loop through each row (response) and process the answers
+            data.forEach((row, index) => {
+                if (index === 0) return; // Skip header row
+                row.forEach((answer, questionIndex) => {
+                    const question = data[0][questionIndex]; // Use header row as question names
+
+                    if (!responses[question]) {
+                        responses[question] = {};
+                    }
+
+                    if (answer && !responses[question][answer]) {
+                        responses[question][answer] = 0;
+                    }
+
+                    if (answer) {
+                        responses[question][answer]++;
+                    }
+                });
+            });
+
+            // Now, create the dynamic results summary
+            const resultsContainer = document.getElementById("results-summary");
+            resultsContainer.innerHTML = ''; // Clear previous results
+
+            // For each question, display its response counts and percentages
+            Object.keys(responses).forEach(question => {
+                const counts = responses[question];
+                const totalResponses = Object.values(counts).reduce((a, b) => a + b, 0);
+
+                let questionHtml = `<div class="results-container"><h3>${question}</h3>`;
+                let chartData = [];
+                let isTextAnswer = Object.keys(counts).some(answer => answer.length > 50); // Check if answers are text-heavy (e.g., paragraph/short answer)
+
+                if (isTextAnswer) {
+                    // If it's a text-based (short/paragraph) question, list the responses
+                    questionHtml += `<div class="response-list"><ul>`;
+                    Object.keys(counts).forEach(answer => {
+                        questionHtml += `<li>${answer} (${counts[answer]} response(s))</li>`;
+                    });
+                    questionHtml += `</ul></div>`;
+                } else {
+                    // For multiple-choice questions, display counts and percentages
+                    Object.keys(counts).forEach(answer => {
+                        const count = counts[answer];
+                        const percentage = ((count / totalResponses) * 100).toFixed(2);
+                        questionHtml += `<p>${answer}: ${count} (${percentage}%)</p>`;
+                        chartData.push(count);
+                    });
+                }
+
+                questionHtml += '</div>';
+                resultsContainer.innerHTML += questionHtml;
+
+                // Create a pie chart for multiple-choice questions
+                if (chartData.length > 0) {
+                    const ctx = document.getElementById('resultsChart').getContext('2d');
+                    new Chart(ctx, {
+                        type: 'pie',
+                        data: {
+                            labels: Object.keys(counts),
+                            datasets: [{
+                                data: chartData,
+                                backgroundColor: ['#4caf50', '#ffeb3b', '#f44336'],
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            plugins: {
+                                legend: {
+                                    position: 'top',
+                                },
+                            },
+                        }
+                    });
+                }
+            });
+        }
+
+        window.addEventListener('DOMContentLoaded', fetchData);
+    </script>
+
+</body>
+</html>
